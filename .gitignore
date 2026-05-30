@@ -1,0 +1,107 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+*.manifest
+*.spec
+pip-wheel-metadata/
+share/python-wheels/
+wheels/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.envrc
+
+# Testing & type checking
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+dmypy.json
+dmypy.json.*
+
+# --- Game runtime (local player data) ---
+save_data.json
+data/custom_cards.json
+
+# --- Secrets & local config ---
+.env
+.env.*
+!.env.example
+*.local
+
+# --- IDE / editors ---
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.project
+.pydevproject
+.settings/
+
+# Cursor (keep shared rules if you add them later)
+.cursor/*
+!.cursor/rules/
+
+# --- OS junk ---
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# --- Logs & temp files ---
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+
+# --- Pygame / game build artifacts ---
+*.exe
+*.app
+*.dmg
+*.msi
+*.zip
+*.7z
+*.rar
+
+# Generated screenshots or debug dumps
+screenshots/
+captures/
+debug/

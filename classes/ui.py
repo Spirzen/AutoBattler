@@ -775,16 +775,37 @@ class UI:
 
     def draw_game_over(self, won=False, stats=None):
         self.draw_gradient_bg()
+        t = pygame.time.get_ticks() / 1000
+        cx = settings.SCREEN_WIDTH // 2
+
         if won:
-            self.draw_text(loc.GAME_OVER_VICTORY, settings.SCREEN_WIDTH // 2, 190, settings.TEXT_GOLD, self.font_xl, center=True)
-            self.draw_text(loc.GAME_OVER_VICTORY_DESC, settings.SCREEN_WIDTH // 2, 250, settings.TEXT_WHITE, self.font_lg, center=True)
+            pulse = 0.5 + 0.5 * math.sin(t * 2.5)
+            glow_r = int(180 + 40 * pulse)
+            glow_surf = pygame.Surface((glow_r * 2, glow_r), pygame.SRCALPHA)
+            for r in range(glow_r, 0, -8):
+                alpha = int(25 * pulse * (r / glow_r) ** 2)
+                pygame.draw.ellipse(glow_surf, (*settings.TEXT_GOLD, alpha), glow_surf.get_rect().inflate(-(glow_r - r) * 2, -(glow_r - r)))
+            self.screen.blit(glow_surf, (cx - glow_r, 150))
+
+            title_y = 190 + int(4 * math.sin(t * 2))
+            self.draw_text(loc.GAME_OVER_VICTORY, cx, title_y, settings.TEXT_GOLD, self.font_xl, center=True)
+            self.draw_text(loc.GAME_OVER_VICTORY_DESC, cx, 255, settings.TEXT_WHITE, self.font_lg, center=True)
         else:
-            self.draw_text(loc.GAME_OVER_DEFEAT, settings.SCREEN_WIDTH // 2, 190, settings.TEXT_RED, self.font_xl, center=True)
-            self.draw_text(loc.GAME_OVER_DEFEAT_DESC, settings.SCREEN_WIDTH // 2, 250, settings.TEXT_GRAY, self.font_lg, center=True)
+            self.draw_text(loc.GAME_OVER_DEFEAT, cx, 190, settings.TEXT_RED, self.font_xl, center=True)
+            fade = int(160 + 40 * math.sin(t * 1.5))
+            desc_surf = self.font_lg.render(loc.GAME_OVER_DEFEAT_DESC, True, settings.TEXT_GRAY)
+            desc_surf.set_alpha(fade)
+            dr = desc_surf.get_rect(center=(cx, 255))
+            self.screen.blit(desc_surf, dr)
+
         if stats:
+            panel = pygame.Rect(cx - 220, 300, 440, 28 + len(stats) * 28 + 20)
+            self.draw_panel(panel, alpha=200, border=True)
             for i, line in enumerate(stats):
-                self.draw_text(line, settings.SCREEN_WIDTH // 2, 320 + i * 28, settings.TEXT_WHITE, self.font_md, center=True)
-        menu_rect = pygame.Rect(settings.SCREEN_WIDTH // 2 - 110, 490, 220, 50)
+                col = settings.TEXT_GOLD if won and i == 0 else settings.TEXT_WHITE
+                self.draw_text(line, cx, 320 + i * 28, col, self.font_md, center=True)
+
+        menu_rect = pygame.Rect(cx - 110, 490, 220, 50)
         menu_h = getattr(self, "_menu_hover_amount", 0.0)
         self.draw_button(loc.GAME_OVER_MENU, menu_rect, hover=menu_h, accent=True)
         self._menu_rect = menu_rect

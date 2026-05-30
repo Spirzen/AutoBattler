@@ -23,11 +23,11 @@ class ScreenFade:
         if speed:
             self.speed = speed
 
-    def fade_out(self, on_complete=None):
-        self.fade_to(255, on_complete)
+    def fade_out(self, on_complete=None, speed: int | None = None):
+        self.fade_to(255, on_complete, speed)
 
-    def fade_in(self, on_complete=None):
-        self.fade_to(0, on_complete)
+    def fade_in(self, on_complete=None, speed: int | None = None):
+        self.fade_to(0, on_complete, speed)
 
     def snap(self, alpha: int):
         self.alpha = max(0, min(255, alpha))
@@ -105,9 +105,11 @@ class CinematicBanner:
         if not font_xl:
             return
 
-        title_size = int(52 * scale)
-        title_font = pygame.font.SysFont(None, title_size, bold=True)
-        title_surf = title_font.render(self.text, True, self.color)
+        title_surf = font_xl.render(self.text, True, self.color)
+        if scale != 1.0:
+            tw = max(1, int(title_surf.get_width() * scale))
+            th = max(1, int(title_surf.get_height() * scale))
+            title_surf = pygame.transform.smoothscale(title_surf, (tw, th))
         title_surf.set_alpha(alpha)
 
         bar_h = int(90 * scale)

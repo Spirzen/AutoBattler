@@ -10,6 +10,8 @@ from classes.card_editor import CardEditorState
 from classes.widgets import TextInput, NumberInput, OptionPicker
 from classes.effects import CombatEffects
 from classes.hover_anim import HoverAnimator
+from classes.audio import GameAudio
+from classes.transitions import ScreenFade, BannerQueue
 
 
 class Game:
@@ -27,6 +29,12 @@ class Game:
         self.run = RunState(self.save)
         self.editor = CardEditorState()
         self.effects = CombatEffects()
+        self.audio = GameAudio()
+        self.fade = ScreenFade()
+        self.banners = BannerQueue()
+        self._prev_screen = RunState.SCREEN_MENU
+        self._combat_intro_pending = False
+        self._victory_fx_played = False
         self.running = True
         self.menu_buttons = self._create_menu_buttons()
         self._init_editor_inputs()
@@ -70,6 +78,48 @@ class Game:
         self.editor_inputs["damage"].set_value(d.get("damage", 5))
         self.editor_inputs["health"].set_value(d.get("health", 3))
 
+    def _on_screen_changed(self, old_screen, new_screen):
+        """Реакция на смену экрана: fade, баннеры, звуки."""
+        combat_screens = {RunState.SCREEN_COMBAT, RunState.SCREEN_REWARD}
+        if old_screen == RunState.SCREEN_MAP and new_screen == RunState.SCREEN_COMBAT:
+            self.fade.snap(255)
+            self.fade.fade_in(speed=700)
+            node = self.run.pending_node
+            if node:
+                if node.type == settings.NODE_BOSS:
+                    self.banners.show(loc.COMBAT_BOSS, loc.COMBAT_BOSS_SUB, settings.TEXT_RED, 2800, "boss")
+                    self.audio.play("boss", 0.55)
+                elif node.type == settings.NODE_ELITE:
+                    self.banners.show(loc.COMBAT_ELITE, loc.COMBAT_ELITE_SUB, settings.TEXT_GOLD, 2200, "default")
+                    self.audio.play("elite")
+                else:
+                    self.banners.show(loc.COMBAT_FIGHT, "", settings.TEXT_GOLD, 1600, "default")
+                    self.audio.play("turn")
+            self._victory_fx_played = False
+        elif old_screen in combat_screens and new_screen == RunState.SCREEN_MAP:
+            self.fade.fade_in(speed=600)
+        elif old_screen == RunState.SCREEN_MENU and new_screen == RunState.SCREEN_MAP:
+            self.fade.snap(255)
+            self.fade.fade_in(speed=800)
+        elif old_screen == RunState.SCREEN_COMBAT and new_screen == RunState.SCREEN_REWARD:
+            self.audio.play("victory_fanfare", 0.4)
+            self.effects.spawn_victory()
+            self._victory_fx_played = True
+        elif new_screen in (RunState.SCREEN_GAME_OVER, RunState.SCREEN_VICTORY):
+            if new_screen == RunState.SCREEN_VICTORY:
+                self.audio.play("victory_fanfare", 0.5)
+                self.effects.spawn_victory()
+            else:
+                self.audio.play("defeat", 0.45)
+        self._prev_screen = new_screen
+
+    def _track_screen_change(self):
+        if self.run.screen != self._prev_screen:
+            self._on_screen_changed(self._prev_screen, self.run.screen)
+
+    def _input_blocked(self) -> bool:
+        return self.fade.blocking or self.banners.active
+
     def _sync_draft_from_inputs(self):
         self.editor.draft["name"] = self.editor_inputs["name"].text
         self.editor.draft["description"] = self.editor_inputs["desc"].text
@@ -87,14 +137,16 @@ class Game:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.running = False
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    self._handle_click(event.pos)
-                elif event.type == pygame.KEYDOWN:
-                    self._handle_key(event.key)
+                elif not self._input_blocked():
+                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        self._handle_click(event.pos)
+                    elif event.type == pygame.KEYDOWN:
+                        self._handle_key(event.key)
                 if self.run.screen == RunState.SCREEN_CARD_EDITOR and self.editor.mode == CardEditorState.MODE_EDIT:
                     self.editor_inputs["name"].handle_event(event)
                     self.editor_inputs["desc"].handle_event(event)
 
+            self._track_screen_change()
             self._update_hover(mouse_pos)
             self.hover.update(dt)
             self.ui._frame_dt = dt
@@ -105,6 +157,8 @@ class Game:
                     self.editor_inputs["name"].update(dt)
                     self.editor_inputs["desc"].update(dt)
             self.effects.update(dt)
+            self.fade.update(dt)
+            self.banners.update(dt)
 
             self._draw()
             pygame.display.flip()
@@ -260,10 +314,12 @@ class Game:
             if key == pygame.K_e:
                 hp_before = self.run.combat.player.hp
                 self.run.combat.end_player_turn()
+                self.audio.play("turn")
                 if self.run.combat.player.hp < hp_before:
                     hx = 16 + settings.HUD_STAT_W // 2
                     hy = settings.SCREEN_HEIGHT - settings.HUD_STAT_H // 2 - 16
                     self.effects.spawn_enemy_hit(hx, hy, hp_before - self.run.combat.player.hp)
+                    self.audio.play("enemy_hit")
                 self._check_combat_end()
             elif key == pygame.K_ESCAPE:
                 self.run.screen = RunState.SCREEN_MENU
@@ -278,8 +334,10 @@ class Game:
         styles = ["slash", "boom", "fire", "magic"]
         if card.type == s.CARD_BLOCK:
             self.effects.spawn_block(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 280, card.value)
+            self.audio.play("block")
         elif card.type == s.CARD_BUFF:
             self.effects.spawn_buff(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 280)
+            self.audio.play("heal")
         elif card.type in (s.CARD_ATTACK, s.CARD_CREATURE):
             living = self.run.combat.encounter.get_living_enemies()
             targets = living if getattr(card, 'aoe', False) else []
@@ -288,16 +346,23 @@ class Game:
                 if idx < len(living):
                     targets = [living[idx]]
             style = "boom" if card.type == s.CARD_CREATURE else random.choice(styles)
+            player_rect = pygame.Rect(16, settings.SCREEN_HEIGHT - settings.HUD_STAT_H - 16, settings.HUD_STAT_W, settings.HUD_STAT_H)
             for enemy in targets:
                 rect = getattr(enemy, '_screen_rect', None)
                 if rect:
+                    if getattr(card, 'aoe', False):
+                        self.effects.spawn_lightning(player_rect.centerx, player_rect.centery, rect.centerx, rect.centery)
                     self.effects.spawn_attack(rect.centerx, rect.centery, card.value, style)
+            self.audio.play("attack" if card.value < 15 else "crit", 0.35 if card.value < 15 else 0.5)
         elif card.type == s.CARD_DEBUFF and target_index is not None:
             living = self.run.combat.encounter.get_living_enemies()
             if target_index < len(living):
                 rect = getattr(living[target_index], '_screen_rect', None)
                 if rect:
                     self.effects.spawn_attack(rect.centerx, rect.centery, 0, "magic")
+            self.audio.play("card")
+        else:
+            self.audio.play("card")
 
     def _check_combat_end(self):
         if self.run.combat and self.run.combat.combat_over:
@@ -334,6 +399,7 @@ class Game:
     def _handle_menu_click(self, pos):
         for btn in self.menu_buttons:
             if btn["rect"].collidepoint(pos):
+                self.audio.play("click")
                 action = btn["action"]
                 if action == "new_run":
                     self.run.start_new_run()
@@ -413,10 +479,12 @@ class Game:
         if getattr(self, '_end_turn_rect', None) and self._end_turn_rect.collidepoint(pos):
             hp_before = combat.player.hp
             combat.end_player_turn()
+            self.audio.play("turn")
             if combat.player.hp < hp_before:
                 hx = 16 + settings.HUD_STAT_W // 2
                 hy = settings.SCREEN_HEIGHT - settings.HUD_STAT_H // 2 - 16
                 self.effects.spawn_enemy_hit(hx, hy, hp_before - combat.player.hp)
+                self.audio.play("enemy_hit")
             self._check_combat_end()
             return
         for i, card in enumerate(combat.player.hand.cards):
@@ -503,6 +571,7 @@ class Game:
         elif screen == RunState.SCREEN_REWARD:
             gold = self.run.combat.gold_reward if self.run.combat else 0
             self.ui.draw_reward_screen(self.run.reward_cards, gold)
+            self.effects.draw(self.screen)
         elif screen == RunState.SCREEN_SHOP:
             self.ui.draw_shop(self.run.player, self.run.shop_cards, self.run.shop_relics, self.run.player.deck.get_all_cards())
         elif screen == RunState.SCREEN_REST:
@@ -520,8 +589,14 @@ class Game:
         elif screen == RunState.SCREEN_GAME_OVER:
             floor, _ = self.run.game_map.get_floor_progress() if self.run.game_map else (0, 15)
             self.ui.draw_game_over(False, [f"{loc.GAME_OVER_FLOOR}: {floor}", f"{loc.GAME_OVER_KILLS}: {self.run.kills}"])
+            self.effects.draw(self.screen)
         elif screen == RunState.SCREEN_VICTORY:
             self.ui.draw_game_over(True, [f"{loc.GAME_OVER_KILLS}: {self.run.kills}", loc.GAME_OVER_BOSS])
+            self.effects.draw(self.screen)
+
+        banner_fonts = {"xl": self.ui.font_xl, "md": self.ui.font_md}
+        self.banners.draw(self.screen, banner_fonts)
+        self.fade.draw(self.screen)
 
     def _draw_combat(self):
         combat = self.run.combat
